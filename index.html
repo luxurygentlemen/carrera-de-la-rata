@@ -48,7 +48,7 @@ nav.tabs svg{width:22px;height:22px;flex:none}
 .figs div{padding:22px 16px 22px 0;border-inline-end:1px solid var(--line);padding-inline-start:16px}
 .figs div:first-child{padding-inline-start:0}.figs div:last-child{border:0}
 .figs b{display:block;font:600 clamp(22px,3.4vw,34px)/1.1 var(--h);margin-top:4px;overflow-wrap:anywhere}
-.figs span{color:var(--mut);font-size:14px}
+.figs>div>span{color:var(--mut);font-size:14px}
 @media(max-width:700px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.figs div{border-bottom:1px solid var(--line)}.figs div:nth-child(2n){border-inline-end:0}.figs div:nth-child(2n+1){padding-inline-start:0}.figs div:nth-child(n+3){border-bottom:0}}
 .neg{color:var(--red)}.pos{color:var(--gd)}
 section.blk{padding:34px 0 8px}
@@ -89,7 +89,7 @@ section.blk>.wrap>h2{margin-bottom:6px}
 .btn.red{background:var(--red);border-color:var(--red);color:#fff}
 .btn svg{width:18px;height:18px}
 .totals{display:flex;flex-wrap:wrap;gap:10px 30px;padding:14px 0;border-block:1px solid var(--line);margin-bottom:14px}
-.totals span{color:var(--mut);font-size:14px;display:block}
+.totals>div>span{color:var(--mut);font-size:14px;display:block}
 .totals b{font:600 24px var(--h)}
 .list{display:grid;gap:8px;margin-bottom:24px}
 .item{display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:start;width:100%;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card);min-height:60px}
@@ -124,6 +124,8 @@ textarea{min-height:110px;font-family:ui-monospace,monospace;font-size:14px}
 #toast.on{display:flex}
 #toast button{background:transparent;border:0;color:var(--g);font-weight:700;min-height:40px;padding:0 8px}
 @media(min-width:821px){#toast{bottom:24px}}
+.chk{display:flex;align-items:center;gap:12px;font-weight:500;margin-top:12px;min-height:44px}.chk input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--g)}
+.figs b span,.totals b span{display:inline-block}
 section.mg{background:var(--mist);border-radius:16px;padding:18px 18px 16px;margin-bottom:24px}
 section.mg>p{margin:6px 0 14px;max-width:70ch}
 .mgbox{margin-top:16px;display:grid;gap:12px}.mgbox p{margin:0}
@@ -158,7 +160,6 @@ section.mg>p{margin:6px 0 14px;max-width:70ch}
 <script>
 {
 const KEY = 'carrera-rata-v1';
-const MONEDAS = ['USD','ARS','EUR','MXN','CLP','COP','UYU','PEN','BRL'];
 const KINDS = {
   activos: {uno:'activo', titulo:'Activos', ayuda:'Lo que pone dinero en tu bolsillo cada mes: propiedades en alquiler, acciones con dividendos, negocios, bonos, regalías.',
     tipos:['Inmueble en alquiler','Acciones / dividendos','Negocio','Bonos / renta fija','Plazo fijo / FCI','Regalías / propiedad intelectual','Cripto','Otro'],
@@ -190,18 +191,41 @@ function parseNum(v) {
   const n = parseFloat(v);
   return isFinite(n) ? n : NaN;
 }
-let fmtr;
-const fmt = n => fmtr.format(Math.round(n || 0));
-function setFmt() {
-  try { fmtr = new Intl.NumberFormat('es-AR', {style:'currency', currency: state.moneda, maximumFractionDigits: 0}); }
-  catch { fmtr = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 0}); }
+let MON = ['ARS', 'USD'];
+const fmts = {};
+function fmtIn(n, m) {
+  m = m || state.moneda;
+  if (!fmts[m]) { try { fmts[m] = new Intl.NumberFormat('es-AR', {style:'currency', currency: m, maximumFractionDigits: 0}); } catch { fmts[m] = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 0}); } }
+  return fmts[m].format(Math.round(n || 0));
+}
+const fmt = n => fmtIn(n, state.moneda);
+function setFmt() {}
+const nomMon = m => m === 'ARS' ? 'pesos' : m === 'USD' ? 'dólares' : m;
+const sumM = (a, f) => a.reduce((t, x) => { t[x.moneda] = (t[x.moneda] || 0) + (+x[f] || 0); return t; }, {});
+const opM = (a, b, sg = 1) => { const o = {...a}; for (const m in b) o[m] = (o[m] || 0) + sg * b[m]; return o; };
+function conv(v, de, a) {
+  if (!v || de === a) return v || 0;
+  const c = state.cot; if (!(c > 0)) return NaN;
+  if (de === 'USD' && a === 'ARS') return v * c;
+  if (de === 'ARS' && a === 'USD') return v / c;
+  return NaN;
+}
+const enP = (map, a = state.moneda) => Object.entries(map).reduce((t, [m, v]) => t + conv(v, m, a), 0);
+const monUsadas = () => MON.filter(m => Object.keys(KINDS).some(k => state[k].some(x => x.moneda === m)));
+/* Muestra un total por moneda (separado) o unificado si el usuario lo eligió. */
+function M(map, o = {}) {
+  const P = state.moneda, cls = v => v < 0 ? 'neg' : (o.pos && v > 0 ? 'pos' : '');
+  if (state.unif) { const v = enP(map); if (!isNaN(v)) return `<span class="${cls(v)}">${fmtIn(v, P)}</span>`; }
+  const parts = MON.filter(m => Math.round(map[m] || 0) !== 0);
+  if (!parts.length) return `<span>${fmtIn(0, P)}</span>`;
+  return parts.map(m => `<span class="${cls(map[m])}">${fmtIn(map[m], m)}</span>`).join(o.sep || ' · ');
 }
 
 function ejemplo() {
   const hoy = new Date(), h = [];
   const pas = [330, 360, 380, 420, 480], pat = [78000, 81000, 83500, 86500, 89000];
   for (let i = 5; i >= 1; i--) { const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1); h.push({mes: mesKey(d), pasivo: pas[5 - i], gastos: 2060 - (5 - i) * 10, patrimonio: pat[5 - i]}); }
-  return {v: 1, moneda: 'USD', ejemplo: true, historial: h,
+  return normalizar({v: 1, moneda: 'USD', ejemplo: true, historial: h,
     activos: [
       {id: uid(), nombre: 'Departamento en alquiler', tipo: 'Inmueble en alquiler', valor: 85000, ingreso: 450},
       {id: uid(), nombre: 'Cartera de dividendos', tipo: 'Acciones / dividendos', valor: 12000, ingreso: 40},
@@ -216,24 +240,33 @@ function ejemplo() {
       {id: uid(), nombre: 'Luz, gas, internet', tipo: 'Servicios', monto: 150},
       {id: uid(), nombre: 'Nafta y SUBE', tipo: 'Transporte', monto: 120},
       {id: uid(), nombre: 'Salidas', tipo: 'Ocio', monto: 180},
-      {id: uid(), nombre: 'Gadgets y suscripciones', tipo: 'Lujos (doodads)', monto: 90}]};
+      {id: uid(), nombre: 'Gadgets y suscripciones', tipo: 'Lujos (doodads)', monto: 90}]});
 }
-const vacio = m => ({v: 1, moneda: m || 'USD', ejemplo: false, historial: [], activos: [], pasivos: [], ingresos: [], gastos: []});
+const vacio = (m, prev) => ({v: 2, moneda: m || 'ARS', cot: prev ? prev.cot : 0, cotF: prev ? prev.cotF : '', unif: prev ? prev.unif : false, ejemplo: false, historial: [], activos: [], pasivos: [], ingresos: [], gastos: []});
 function normalizar(s) {
   if (!s || typeof s !== 'object') throw new Error('formato');
-  const o = vacio(MONEDAS.includes(s.moneda) ? s.moneda : 'USD');
+  const okM = m => typeof m === 'string' && /^[A-Z]{3}$/.test(m);
+  const base = okM(s.moneda) ? s.moneda : 'ARS';
+  if (!MON.includes(base)) MON.push(base);
+  const o = vacio(base);
   o.ejemplo = !!s.ejemplo;
+  o.cot = +s.cot > 0 ? +s.cot : 0; o.cotF = String(s.cotF || '').slice(0, 20); o.unif = !!s.unif && o.cot > 0;
   for (const k of Object.keys(KINDS)) {
     if (s[k] && !Array.isArray(s[k])) throw new Error('formato');
     o[k] = (s[k] || []).filter(x => x && typeof x === 'object').map(x => {
       const r = {id: String(x.id || uid()), nombre: String(x.nombre || 'Sin nombre').slice(0, 120), tipo: String(x.tipo || 'Otro').slice(0, 60)};
       if (x.src === 'mg') r.src = 'mg';
+      r.moneda = okM(x.moneda) ? x.moneda : base;
+      if (!MON.includes(r.moneda)) MON.push(r.moneda);
       for (const [f] of KINDS[k].nums) r[f] = +x[f] || 0;
       return r;
     });
   }
+  // los registros viejos guardaban un número en la moneda única; ahora es un monto por moneda
+  const mapa = v => typeof v === 'number' ? {[base]: v} : v && typeof v === 'object'
+    ? Object.fromEntries(Object.entries(v).filter(([m]) => okM(m)).map(([m, n]) => [m, +n || 0])) : {};
   o.historial = (Array.isArray(s.historial) ? s.historial : []).filter(x => x && /^\d{4}-\d{2}$/.test(x.mes))
-    .map(x => ({mes: x.mes, pasivo: +x.pasivo || 0, gastos: +x.gastos || 0, patrimonio: +x.patrimonio || 0}));
+    .map(x => ({mes: x.mes, pasivo: mapa(x.pasivo), gastos: mapa(x.gastos), patrimonio: mapa(x.patrimonio)}));
   return o;
 }
 function cargar() {
@@ -245,11 +278,12 @@ setFmt();
 guardar();
 
 function calc() {
-  const pasivo = sum(state.activos, 'ingreso'), trabajo = sum(state.ingresos, 'monto');
-  const vida = sum(state.gastos, 'monto'), cuotas = sum(state.pasivos, 'pago');
-  const gastos = vida + cuotas, valor = sum(state.activos, 'valor'), deuda = sum(state.pasivos, 'deuda');
-  return {pasivo, trabajo, vida, cuotas, gastos, valor, deuda, patrimonio: valor - deuda,
-    flujo: trabajo + pasivo - gastos, lib: gastos > 0 ? pasivo / gastos : (pasivo > 0 ? 1 : 0)};
+  const pasivo = sumM(state.activos, 'ingreso'), trabajo = sumM(state.ingresos, 'monto');
+  const vida = sumM(state.gastos, 'monto'), cuotas = sumM(state.pasivos, 'pago');
+  const gastos = opM(vida, cuotas), valor = sumM(state.activos, 'valor'), deuda = sumM(state.pasivos, 'deuda'), entra = opM(trabajo, pasivo);
+  const pP = enP(pasivo), gP = enP(gastos);
+  return {pasivo, trabajo, vida, cuotas, gastos, valor, deuda, entra, patrimonio: opM(valor, deuda, -1), flujo: opM(entra, gastos, -1),
+    pP, gP, lib: isNaN(pP) || isNaN(gP) ? null : gP > 0 ? pP / gP : (pP > 0 ? 1 : 0)};
 }
 function guardar() {
   const c = calc(), k = mesKey(), h = state.historial.find(x => x.mes === k), snap = {mes: k, pasivo: c.pasivo, gastos: c.gastos, patrimonio: c.patrimonio};
@@ -272,91 +306,110 @@ function pista(lib) {
     <g class="rat" style="transform:translate(${x - 40}px,4px)"><svg width="64" height="40" style="color:#fff"><use href="#rat"/></svg></g>
   </svg><div class="tl">${[0, 25, 50, 75, 100].map(t => `<span style="left:${pos(t / 100)}%">${t}%</span>`).join('')}</div></div>`;
 }
-const fila = (n, v, tag) => `<li><span>${esc(n)}${tag ? `<span class="tag">${esc(tag)}</span>` : ''}</span><span>${fmt(v)}</span></li>`;
-function top(arr, f, n = 5) { return [...arr].sort((a, b) => b[f] - a[f]).slice(0, n); }
+const fila = (n, v, tag) => `<li><span>${esc(n)}${tag ? `<span class="tag">${esc(tag)}</span>` : ''}</span><span>${v}</span></li>`;
+/* orden aproximado entre monedas: usa la cotización si hay, si no una de referencia solo para ordenar */
+const peso = (x, f) => (+x[f] || 0) * (x.moneda === 'USD' ? (state.cot || 1000) : 1);
+function top(arr, f, n = 5) { return [...arr].sort((a, b) => peso(b, f) - peso(a, f)).slice(0, n); }
 
 function vResumen() {
-  const c = calc(), pct = Math.round(c.lib * 100);
-  const falta = Math.max(0, c.gastos - c.pasivo);
-  const caro = top(state.pasivos, 'pago', 1)[0];
-  const lujos = sum(state.gastos.filter(g => g.tipo === 'Lujos (doodads)'), 'monto');
-  const h = state.historial.slice(-12), mx = Math.max(1, ...h.map(x => Math.max(x.pasivo, x.gastos)));
+  const c = calc(), P = state.moneda, mix = monUsadas().length > 1, pct = Math.round((c.lib || 0) * 100);
+  const dolar = mix && state.cot ? ` (con el dólar a ${fmtIn(state.cot, 'ARS')})` : '';
   const tips = [];
-  if (falta > 0) tips.push(`<div class="tip"><small>Te falta para ser libre</small><b>${fmt(falta)} por mes</b><p>de ingreso pasivo. Con un rendimiento del 8% anual, eso equivale a unos <strong>${fmt(falta * 12 / .08)}</strong> invertidos en activos.</p></div>`);
-  else tips.push(`<div class="tip"><small>Libertad financiera</small><b>Tus activos pagan tu vida</b><p>Tu ingreso pasivo supera tus gastos por ${fmt(c.pasivo - c.gastos)}. Seguí comprando activos con ese excedente.</p></div>`);
-  tips.push(`<div class="tip"><small>Flujo de caja mensual</small><b class="${c.flujo < 0 ? 'neg' : ''}">${fmt(c.flujo)}</b><p>${c.flujo > 0 ? 'Es lo que te sobra cada mes. Págate primero: destinalo a comprar activos antes de gastarlo.' : 'Estás gastando más de lo que entra. Recortá gastos o pasivos antes de sumar deuda.'}</p></div>`);
-  if (caro) tips.push(`<div class="tip"><small>El pasivo que más te cuesta</small><b>${esc(caro.nombre)}</b><p>Te saca ${fmt(caro.pago)} por mes${caro.deuda ? ` y debés ${fmt(caro.deuda)}` : ''}. Cancelarlo libera ese flujo para activos.</p></div>`);
-  else if (lujos) tips.push(`<div class="tip"><small>Lujos (doodads)</small><b>${fmt(lujos)} por mes</b><p>Kiyosaki: comprá lujos solo con lo que generan tus activos, nunca con tu sueldo.</p></div>`);
+  if (c.lib === null) tips.push(`<div class="tip"><small>Pesos y dólares</small><b>Cargá la cotización</b><p>Para saber cuánto te falta hay que comparar pesos con dólares. Poné la cotización del dólar en <a href="#ajustes">Ajustes</a>: tus montos siguen separados.</p></div>`);
+  else if (c.gP > c.pP) { const f = c.gP - c.pP; tips.push(`<div class="tip"><small>Te falta para ser libre</small><b>${fmtIn(f, P)} por mes</b><p>de ingreso pasivo${dolar}. Con un rendimiento del 8% anual, eso equivale a unos <strong>${fmtIn(f * 12 / .08, P)}</strong> invertidos en activos.</p></div>`); }
+  else tips.push(`<div class="tip"><small>Libertad financiera</small><b>Tus activos pagan tu vida</b><p>Tu ingreso pasivo supera tus gastos por ${fmtIn(c.pP - c.gP, P)}${dolar}. Seguí comprando activos con ese excedente.</p></div>`);
+  const flP = enP(c.flujo), negs = MON.filter(m => (c.flujo[m] || 0) < -0.5);
+  const flOk = isNaN(flP) ? !negs.length : flP > 0;
+  let flTxt = flOk ? 'Es lo que te sobra cada mes. Págate primero: destinalo a comprar activos antes de gastarlo.' : 'Estás gastando más de lo que entra. Recortá gastos o pasivos antes de sumar deuda.';
+  if (mix && negs.length && negs.length < monUsadas().length) flTxt += ` En ${negs.map(nomMon).join(' y ')} sale más de lo que entra: esa diferencia la cubrís con la otra moneda.`;
+  tips.push(`<div class="tip"><small>Flujo de caja mensual</small><b>${M(c.flujo, {sep: '<br>'})}</b><p>${flTxt}</p></div>`);
+  const caro = top(state.pasivos.filter(p => p.pago > 0), 'pago', 1)[0];
+  const lujos = sumM(state.gastos.filter(g => g.tipo === 'Lujos (doodads)'), 'monto');
+  if (caro) tips.push(`<div class="tip"><small>El pasivo que más te cuesta</small><b>${esc(caro.nombre)}</b><p>Te saca ${fmtIn(caro.pago, caro.moneda)} por mes${caro.deuda ? ` y debés ${fmtIn(caro.deuda, caro.moneda)}` : ''}. Cancelarlo libera ese flujo para activos.</p></div>`);
+  else if (Object.keys(lujos).length) tips.push(`<div class="tip"><small>Lujos (doodads)</small><b>${M(lujos)} por mes</b><p>Kiyosaki: comprá lujos solo con lo que generan tus activos, nunca con tu sueldo.</p></div>`);
+
+  const h = state.historial.slice(-12);
+  const enHist = [...new Set(h.flatMap(x => [x.pasivo, x.gastos, x.patrimonio].flatMap(Object.keys)))];
+  const series = enHist.length <= 1 ? [{m: enHist[0] || P, f: (map, m) => map[m] || 0}]
+    : state.cot > 0 ? [{m: P, f: map => enP(map, P), conv: 1}] : MON.filter(m => enHist.includes(m)).map(m => ({m, f: (map, mm) => map[mm] || 0, tit: 1}));
+  const hist = series.map(sr => {
+    const v = x => ({p: sr.f(x.pasivo, sr.m) || 0, g: sr.f(x.gastos, sr.m) || 0, n: sr.f(x.patrimonio, sr.m) || 0});
+    const mx = Math.max(1, ...h.map(x => { const r = v(x); return Math.max(r.p, r.g); }));
+    return `${sr.tit ? `<h3 style="margin:14px 0 8px">En ${nomMon(sr.m)}</h3>` : ''}<div class="hist">${h.map(x => { const r = v(x); return `<div class="hrow"><span>${mesLbl(x.mes)}</span><div class="bars">
+      <div class="bar" style="width:${r.p / mx * 100}%" title="Ingreso pasivo ${fmtIn(r.p, sr.m)}"></div>
+      <div class="bar e" style="width:${r.g / mx * 100}%" title="Gastos ${fmtIn(r.g, sr.m)}"></div></div>
+      <span class="pn">${fmtIn(r.n, sr.m)}</span></div>`; }).join('')}</div>`;
+  }).join('');
 
   return `<section class="hero"><div class="wrap">
     <p class="kick">${state.ejemplo ? 'Datos de ejemplo · ' : ''}Ingreso pasivo ÷ gastos totales</p>
-    <h1>${c.lib >= 1 ? '¡Saliste de la carrera de la rata!' : `Estás al ${pct}% de salir de la carrera de la rata`}</h1>
-    <p class="lead">Tus activos te pagan <b>${fmt(c.pasivo)}</b> por mes y tus gastos totales son <b>${fmt(c.gastos)}</b>. Cuando el primero supere al segundo, ya no necesitás trabajar por dinero.</p>
-    ${pista(c.lib)}
+    <h1>${c.lib === null ? 'Cuánto te falta para salir de la carrera de la rata' : c.lib >= 1 ? '¡Saliste de la carrera de la rata!' : `Estás al ${pct}% de salir de la carrera de la rata`}</h1>
+    <p class="lead">Tus activos te pagan <b>${M(c.pasivo)}</b> por mes y tus gastos totales son <b>${M(c.gastos)}</b>. ${c.lib === null
+      ? 'Como tenés montos en pesos y en dólares, cargá la cotización del dólar en <a href="#ajustes">Ajustes</a> para ver el porcentaje.'
+      : mix ? `El porcentaje se calcula con el dólar a ${fmtIn(state.cot, 'ARS')}.` : 'Cuando el primero supere al segundo, ya no necesitás trabajar por dinero.'}</p>
+    ${c.lib === null ? '' : pista(c.lib)}
   </div></section>
   <div class="wrap"><div class="figs">
-    <div><span>Flujo de caja mensual</span><b class="${c.flujo < 0 ? 'neg' : 'pos'}">${fmt(c.flujo)}</b></div>
-    <div><span>Ingreso pasivo</span><b>${fmt(c.pasivo)}</b></div>
-    <div><span>Gastos totales</span><b>${fmt(c.gastos)}</b></div>
-    <div><span>Patrimonio neto</span><b class="${c.patrimonio < 0 ? 'neg' : ''}">${fmt(c.patrimonio)}</b></div>
+    <div><span>Flujo de caja mensual</span><b>${M(c.flujo, {sep: '<br>', pos: 1})}</b></div>
+    <div><span>Ingreso pasivo</span><b>${M(c.pasivo, {sep: '<br>'})}</b></div>
+    <div><span>Gastos totales</span><b>${M(c.gastos, {sep: '<br>'})}</b></div>
+    <div><span>Patrimonio neto</span><b>${M(c.patrimonio, {sep: '<br>'})}</b></div>
   </div></div>
   <section class="blk"><div class="wrap"><h2>Qué hacer ahora</h2><p class="sub">Calculado con lo que cargaste.</p><div class="tips">${tips.join('')}</div></div></section>
   <section class="blk"><div class="wrap"><h2>Tu estado financiero</h2><p class="sub">Como en Padre Rico, Padre Pobre: el dinero debería fluir de tus activos a tus ingresos, no de tus ingresos a tus pasivos.</p>
     <div class="stmt">
       <div><h3>Ingresos <a href="#flujo">Editar</a></h3><p class="lbl">Por trabajo y pasivos</p><ul>
-        ${state.ingresos.map(i => fila(i.nombre, i.monto, i.tipo)).join('')}
-        ${state.activos.filter(a => a.ingreso).map(a => fila(a.nombre, a.ingreso, 'pasivo')).join('')}
-        <li class="tot"><span>Total</span><span>${fmt(c.trabajo + c.pasivo)}</span></li></ul></div>
+        ${state.ingresos.map(i => fila(i.nombre, fmtIn(i.monto, i.moneda), i.tipo)).join('')}
+        ${state.activos.filter(a => a.ingreso).map(a => fila(a.nombre, fmtIn(a.ingreso, a.moneda), 'pasivo')).join('')}
+        <li class="tot"><span>Total</span><span>${M(c.entra, {sep: '<br>'})}</span></li></ul></div>
       <div><h3>Gastos <a href="#flujo">Editar</a></h3><p class="lbl">De vida y cuotas de deuda</p><ul>
-        ${top(state.gastos, 'monto', 4).map(g => fila(g.nombre, g.monto)).join('')}
-        ${state.gastos.length > 4 ? fila(`Otros ${state.gastos.length - 4}`, sum(top(state.gastos, 'monto', 99).slice(4), 'monto')) : ''}
-        ${c.cuotas ? fila('Cuotas de pasivos', c.cuotas) : ''}
-        <li class="tot"><span>Total</span><span>${fmt(c.gastos)}</span></li></ul></div>
+        ${top(state.gastos, 'monto', 4).map(g => fila(g.nombre, fmtIn(g.monto, g.moneda))).join('')}
+        ${state.gastos.length > 4 ? fila(`Otros ${state.gastos.length - 4}`, M(sumM(top(state.gastos, 'monto', 999).slice(4), 'monto'), {sep: '<br>'})) : ''}
+        ${Object.keys(c.cuotas).length ? fila('Cuotas de pasivos', M(c.cuotas, {sep: '<br>'})) : ''}
+        <li class="tot"><span>Total</span><span>${M(c.gastos, {sep: '<br>'})}</span></li></ul></div>
       <div><h3>Activos <a href="#activos">Editar</a></h3><p class="lbl">Valor actual</p><ul>
-        ${top(state.activos, 'valor').map(a => fila(a.nombre, a.valor)).join('') || '<li><span>Todavía ninguno</span><span></span></li>'}
-        <li class="tot"><span>Total</span><span>${fmt(c.valor)}</span></li></ul></div>
+        ${top(state.activos, 'valor').map(a => fila(a.nombre, fmtIn(a.valor, a.moneda))).join('') || '<li><span>Todavía ninguno</span><span></span></li>'}
+        <li class="tot"><span>Total</span><span>${M(c.valor, {sep: '<br>'})}</span></li></ul></div>
       <div><h3>Pasivos <a href="#pasivos">Editar</a></h3><p class="lbl">Deuda pendiente</p><ul>
-        ${top(state.pasivos, 'deuda').map(p => fila(p.nombre, p.deuda)).join('') || '<li><span>Ninguno</span><span></span></li>'}
-        <li class="tot"><span>Total</span><span>${fmt(c.deuda)}</span></li></ul></div>
+        ${top(state.pasivos, 'deuda').map(p => fila(p.nombre, fmtIn(p.deuda, p.moneda))).join('') || '<li><span>Ninguno</span><span></span></li>'}
+        <li class="tot"><span>Total</span><span>${M(c.deuda, {sep: '<br>'})}</span></li></ul></div>
     </div></div></section>
-  <section class="blk"><div class="wrap"><h2>Tu avance mes a mes</h2><p class="sub">Se guarda solo cada mes que actualizás tus datos. A la derecha, el patrimonio neto.</p>
+  <section class="blk"><div class="wrap"><h2>Tu avance mes a mes</h2><p class="sub">Se guarda solo cada mes que actualizás tus datos. A la derecha, el patrimonio neto.${series[0].conv ? ` Pesos y dólares sumados con el dólar a ${fmtIn(state.cot, 'ARS')}.` : ''}</p>
     <p class="legend"><span><i></i>Ingreso pasivo</span><span><i class="e"></i>Gastos totales</span></p>
-    <div class="hist">${h.map(x => `<div class="hrow"><span>${mesLbl(x.mes)}</span><div class="bars">
-      <div class="bar" style="width:${x.pasivo / mx * 100}%" title="Ingreso pasivo ${fmt(x.pasivo)}"></div>
-      <div class="bar e" style="width:${x.gastos / mx * 100}%" title="Gastos ${fmt(x.gastos)}"></div></div>
-      <span class="pn">${fmt(x.patrimonio)}</span></div>`).join('') || '<p class="empty">Cargá tus datos y acá vas a ver tu evolución.</p>'}</div>
+    ${h.length ? hist : '<p class="empty">Cargá tus datos y acá vas a ver tu evolución.</p>'}
   </div></section>`;
 }
 
 function itemHtml(k, x) {
   const K = KINDS[k], [p, s] = K.nums;
   return `<button class="item" data-k="${k}" data-id="${esc(x.id)}"><span class="n">${esc(x.nombre)}<small>${esc(x.tipo)}${x.src === 'mg' ? ' · de Mis Gastos' : ''}</small></span>
-    <span class="v">${fmt(x[p[0]])}${s ? `<small>${s[0] === 'ingreso' ? '+' : '−'}${fmt(x[s[0]])}/mes</small>` : ''}</span></button>`;
+    <span class="v">${fmtIn(x[p[0]], x.moneda)}${s ? `<small>${s[0] === 'ingreso' ? '+' : '−'}${fmtIn(x[s[0]], x.moneda)}/mes</small>` : ''}</span></button>`;
 }
 const listaHtml = k => state[k].length ? `<div class="list">${state[k].map(x => itemHtml(k, x)).join('')}</div>`
   : `<p class="empty list">No cargaste ningún ${KINDS[k].uno} todavía.</p>`;
 const btnAdd = (k, alt) => `<button class="btn ${alt ? 'alt' : 'g'}" data-add="${k}" aria-label="Agregar ${KINDS[k].uno}"><svg><use href="#i-plus"/></svg>Agregar${alt ? '' : ' ' + KINDS[k].uno}</button>`;
 
+function pctDe(a, b, x) { const A = enP(a), B = enP(b); return isNaN(A) || isNaN(B) || !B ? '—' : (A * x / B * 100).toFixed(x > 1 ? 1 : 0).replace('.', ',') + '%'; }
 function vLista(k) {
   const K = KINDS[k], c = calc();
   const tot = k === 'activos'
-    ? [['Valor total', c.valor], ['Ingreso pasivo mensual', c.pasivo], ['Rendimiento anual', null, c.valor ? (c.pasivo * 12 / c.valor * 100).toFixed(1) + '%' : '—']]
-    : [['Deuda total', c.deuda], ['Cuotas mensuales', c.cuotas], ['Parte de tus gastos', null, c.gastos ? Math.round(c.cuotas / c.gastos * 100) + '%' : '—']];
+    ? [['Valor total', M(c.valor, {sep: '<br>'})], ['Ingreso pasivo mensual', M(c.pasivo, {sep: '<br>'})], ['Rendimiento anual', pctDe(c.pasivo, c.valor, 12)]]
+    : [['Deuda total', M(c.deuda, {sep: '<br>'})], ['Cuotas mensuales', M(c.cuotas, {sep: '<br>'})], ['Parte de tus gastos', pctDe(c.cuotas, c.gastos, 1)]];
   return `<div class="wrap"><div class="phead"><div><h1>${K.titulo}</h1><p>${K.ayuda}</p></div>${btnAdd(k)}</div>
-    <div class="totals">${tot.map(t => `<div><span>${t[0]}</span><b>${t[2] ?? fmt(t[1])}</b></div>`).join('')}</div>
+    <div class="totals">${tot.map(t => `<div><span>${t[0]}</span><b>${t[1]}</b></div>`).join('')}</div>
     ${listaHtml(k)}</div>`;
 }
 function vFlujo() {
   const c = calc();
   return `<div class="wrap"><div class="phead"><div><h1>Flujo de caja</h1><p>Ingresos por trabajo + ingreso pasivo − gastos − cuotas de pasivos.</p></div></div>
-    <div class="totals"><div><span>Entra por mes</span><b>${fmt(c.trabajo + c.pasivo)}</b></div><div><span>Sale por mes</span><b>${fmt(c.gastos)}</b></div><div><span>Te queda</span><b class="${c.flujo < 0 ? 'neg' : 'pos'}">${fmt(c.flujo)}</b></div></div>
+    <div class="totals"><div><span>Entra por mes</span><b>${M(c.entra, {sep: '<br>'})}</b></div><div><span>Sale por mes</span><b>${M(c.gastos, {sep: '<br>'})}</b></div><div><span>Te queda</span><b>${M(c.flujo, {sep: '<br>', pos: 1})}</b></div></div>
     <section class="mg"><h2>Traer de Mis Gastos</h2>
       <p>En Mis Gastos: Ajustes → <b>Exportar CSV</b>. Después elegí ese archivo acá. Se reemplaza solo lo que trajiste antes de Mis Gastos; lo que cargaste a mano queda igual.</p>
       <label class="btn alt">Elegir archivo CSV<input type="file" id="mgfile" accept=".csv,text/csv,text/plain,text/comma-separated-values" hidden></label>
       <div id="mgprev">${mg ? mgPrev() : ''}</div></section>
     <div class="cols">
       <div><div class="hd"><h2>${KINDS.ingresos.titulo}</h2>${btnAdd('ingresos', 1)}</div><p class="sub">${KINDS.ingresos.ayuda}</p>${listaHtml('ingresos')}</div>
-      <div><div class="hd"><h2>Gastos</h2>${btnAdd('gastos', 1)}</div><p class="sub">${KINDS.gastos.ayuda}${c.cuotas ? ` Cuotas: ${fmt(c.cuotas)}.` : ''}</p>${listaHtml('gastos')}</div>
+      <div><div class="hd"><h2>Gastos</h2>${btnAdd('gastos', 1)}</div><p class="sub">${KINDS.gastos.ayuda}${Object.keys(c.cuotas).length ? ` Cuotas: ${M(c.cuotas)}.` : ''}</p>${listaHtml('gastos')}</div>
     </div></div>`;
 }
 /* ---------- importar de Mis Gastos ---------- */
@@ -392,35 +445,29 @@ function mgLeer(txt) {
   if (!movs.length) throw new Error('vacio');
   const meses = [...new Set(movs.map(x => x.mes))].sort().reverse();
   const actual = mesKey(), completos = meses.filter(x => x < actual);
-  return {movs, meses, monedas: [...new Set(movs.map(x => x.moneda))], periodo: completos.length >= 2 ? 'prom' : meses[0], cot: ''};
+  return {movs, meses, monedas: [...new Set(movs.map(x => x.moneda))], periodo: completos.length >= 2 ? 'prom' : meses[0]};
 }
 function mgCalc() {
   const base = mg.meses.filter(x => x < mesKey()), usar = mg.periodo === 'prom' ? (base.length ? base : mg.meses).slice(0, 3) : [mg.periodo];
-  const cot = parseNum(mg.cot), g = {}; let omit = 0;
+  const g = {};
   for (const x of mg.movs) {
     if (!usar.includes(x.mes)) continue;
-    let v = x.monto;
-    if (x.moneda !== state.moneda) {
-      if (!(cot > 0)) { omit++; continue; }
-      v = state.moneda === 'USD' ? v / cot : v * cot;
-    }
-    const k = x.tipo + '|' + x.cat;
-    g[k] = (g[k] || 0) + v / usar.length;
+    const k = x.tipo + '|' + x.moneda + '|' + x.cat;
+    g[k] = (g[k] || 0) + x.monto / usar.length;
   }
-  const items = Object.entries(g).map(([k, v]) => { const [tipo, cat] = k.split('|'); return {tipo, cat, v}; }).sort((a, b) => b.v - a.v);
-  return {usar, items, omit};
+  const items = Object.entries(g).map(([k, v]) => { const [tipo, moneda, cat] = k.split('|'); return {tipo, moneda, cat, v}; }).sort((a, b) => peso(b, 'v') - peso(a, 'v'));
+  return {usar, items};
 }
 function mgPrev() {
-  const {usar, items, omit} = mgCalc(), otra = mg.monedas.find(m => m !== state.moneda);
+  const {usar, items} = mgCalc();
   const ing = items.filter(x => x.tipo === 'INGRESO'), gas = items.filter(x => x.tipo === 'GASTO');
-  const tabla = (t, arr) => arr.length ? `<h3>${t}</h3><ul>${arr.map(x => `<li><span>${esc(x.cat)}</span><span>${fmt(x.v)}</span></li>`).join('')}<li class="tot"><span>Total por mes</span><span>${fmt(arr.reduce((a, x) => a + x.v, 0))}</span></li></ul>` : '';
+  const tabla = (t, arr) => arr.length ? `<h3>${t}</h3><ul>${arr.map(x => `<li><span>${esc(x.cat)}</span><span>${fmtIn(x.v, x.moneda)}</span></li>`).join('')}<li class="tot"><span>Total por mes</span><span>${M(sumM(arr, 'v'), {sep: '<br>'})}</span></li></ul>` : '';
   return `<div class="mgbox">
     <p><b>${mg.movs.length}</b> movimientos leídos, de ${mesLbl(mg.meses[mg.meses.length - 1])} a ${mesLbl(mg.meses[0])}.</p>
     <div class="row">
       <label>Período<select id="mgper">${mg.meses.length > 1 ? `<option value="prom" ${mg.periodo === 'prom' ? 'selected' : ''}>Promedio últimos 3 meses</option>` : ''}${mg.meses.map(m => `<option value="${m}" ${mg.periodo === m ? 'selected' : ''}>${mesLbl(m)}${m === mesKey() ? ' (en curso)' : ''}</option>`).join('')}</select></label>
-      ${otra ? `<label>1 USD = ¿cuántos ARS?<input id="mgcot" inputmode="decimal" value="${esc(mg.cot)}" placeholder="Ej: 1200"></label>` : ''}
     </div>
-    ${otra ? `<p class="sub">Tu app está en ${state.moneda}. ${omit ? `Hay ${omit} movimientos en ${otra} que no se suman hasta que pongas la cotización.` : `Los movimientos en ${otra} se convierten con esa cotización.`}</p>` : ''}
+    ${mg.monedas.length > 1 ? '<p class="sub">Los movimientos en pesos y en dólares se cargan por separado, cada uno en su moneda.</p>' : ''}
     <p class="sub">Meses usados: ${usar.map(mesLbl).join(', ')}.</p>
     <div class="cols">${tabla('Ingresos', ing) ? `<div>${tabla('Ingresos', ing)}</div>` : ''}<div>${tabla('Gastos', gas)}</div></div>
     <div class="row"><button class="btn g" id="mgok" ${items.length ? '' : 'disabled'}>Usar estos montos</button><button class="btn alt" id="mgno">Cancelar</button></div>
@@ -428,11 +475,12 @@ function mgPrev() {
 }
 function mgAplicar() {
   const {items} = mgCalc(), prev = JSON.parse(JSON.stringify(state));
-  if (state.ejemplo) state = vacio(state.moneda);
+  if (state.ejemplo) state = vacio(state.moneda, state);
   state.ingresos = state.ingresos.filter(x => x.src !== 'mg');
   state.gastos = state.gastos.filter(x => x.src !== 'mg');
   for (const x of items) {
-    const r = {id: uid(), nombre: x.cat, src: 'mg', monto: Math.round(x.v)};
+    const r = {id: uid(), nombre: x.cat, src: 'mg', moneda: x.moneda, monto: Math.round(x.v)};
+    if (!MON.includes(x.moneda)) MON.push(x.moneda);
     if (x.tipo === 'INGRESO') state.ingresos.push({...r, tipo: mapTipo(MG_ING, x.cat)});
     else state.gastos.push({...r, tipo: mapTipo(MG_GASTO, x.cat)});
   }
@@ -442,8 +490,13 @@ function mgAplicar() {
 function vAjustes() {
   return `<div class="wrap"><div class="phead"><div><h1>Ajustes</h1><p>Tus datos se guardan solo en este dispositivo. Usá la copia de seguridad para pasarlos del celular a la compu o al revés.</p></div></div>
   <div class="set">
-    <section><h2>Moneda</h2><p>Solo cambia cómo se muestran los montos; no convierte valores.</p>
-      <select id="moneda" aria-label="Moneda" style="max-width:220px">${MONEDAS.map(m => `<option ${m === state.moneda ? 'selected' : ''}>${m}</option>`).join('')}</select></section>
+    <section><h2>Monedas</h2><p>Cada activo, pasivo, ingreso y gasto tiene su propia moneda, y los totales se muestran separados: pesos por un lado, dólares por el otro.</p>
+      <div class="row" style="align-items:end">
+        <label style="flex:1 1 200px">Moneda principal<select id="moneda">${MON.map(m => `<option value="${m}" ${m === state.moneda ? 'selected' : ''}>${esc(nomMon(m)[0].toUpperCase() + nomMon(m).slice(1))} (${m})</option>`).join('')}</select></label>
+        <label style="flex:1 1 200px">Cotización del dólar (1 US$ en $)<input id="cot" inputmode="decimal" value="${state.cot ? String(state.cot).replace('.', ',') : ''}" placeholder="Ej: 1200" autocomplete="off"></label>
+      </div>
+      <p style="margin-top:10px">La principal es la que viene elegida al cargar algo nuevo y en la que se calcula tu % de libertad. La cotización solo se usa para ese porcentaje y si elegís unificar; no cambia lo que cargaste.${state.cotF ? ` Actualizada el ${esc(state.cotF)}.` : ''}</p>
+      <label class="chk"><input type="checkbox" id="unif" ${state.unif ? 'checked' : ''} ${state.cot ? '' : 'disabled'}>Mostrar los totales unificados en la moneda principal${state.cot ? '' : ' (primero cargá la cotización)'}</label></section>
     <section id="inst"><h2>Instalar la app</h2><p>En Android o en la compu (Chrome, Edge) tocá el botón. En iPhone: abrila en Safari → Compartir → <b>Agregar a inicio</b>.</p>
       <button class="btn g" id="instalar" hidden>Instalar en este dispositivo</button></section>
     <section><h2>Copia de seguridad</h2><p>Descargá un archivo con todo, o copiá el texto para pegarlo en otro dispositivo.</p>
@@ -471,7 +524,7 @@ addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 
 /* ---------- formulario ---------- */
 const dlg = $('#dlg'), frm = $('#frm');
-let editando = null;
+let editando = null, ultMon = null;
 function abrir(k, id) {
   const K = KINDS[k], x = state[k].find(i => i.id === id);
   editando = {k, id: x ? x.id : null};
@@ -479,7 +532,8 @@ function abrir(k, id) {
   frm.innerHTML = `<h2>${x ? 'Editar' : 'Nuevo'} ${K.uno}</h2><p class="hint">${K.hint}</p>
     <label>Nombre<input name="nombre" required maxlength="120" value="${esc(x ? x.nombre : '')}" autocomplete="off"></label>
     <label>Tipo<select name="tipo">${K.tipos.map(t => `<option ${x && x.tipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-    ${K.nums.map(([f, l]) => `<label>${l} (${state.moneda})<input name="${f}" inputmode="decimal" value="${val(f)}" placeholder="0" autocomplete="off"></label>`).join('')}
+    <label>Moneda<select name="moneda">${MON.map(m => `<option value="${m}" ${(x ? x.moneda : (ultMon || state.moneda)) === m ? 'selected' : ''}>${esc(nomMon(m)[0].toUpperCase() + nomMon(m).slice(1))} (${m})</option>`).join('')}</select></label>
+    ${K.nums.map(([f, l]) => `<label>${l}<input name="${f}" inputmode="decimal" value="${val(f)}" placeholder="0" autocomplete="off"></label>`).join('')}
     <p class="err" id="ferr"></p>
     <div class="acts">${x ? '<button type="button" class="btn alt del" id="fdel">Eliminar</button>' : ''}<button type="button" class="btn alt" id="fcan">Cancelar</button><button class="btn">Guardar</button></div>`;
   dlg.showModal();
@@ -488,7 +542,8 @@ function abrir(k, id) {
 frm.addEventListener('submit', e => {
   e.preventDefault();
   const {k, id} = editando, K = KINDS[k], fd = new FormData(frm);
-  const r = {id: id || uid(), nombre: fd.get('nombre').trim(), tipo: fd.get('tipo')};
+  const r = {id: id || uid(), nombre: fd.get('nombre').trim(), tipo: fd.get('tipo'), moneda: fd.get('moneda')};
+  ultMon = r.moneda;
   const old = state[k].find(x => x.id === id); if (old && old.src) r.src = old.src;
   if (!r.nombre) { $('#ferr').textContent = 'Poné un nombre.'; return; }
   for (const [f, l] of K.nums) {
@@ -525,7 +580,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.add) return abrir(t.dataset.add);
   if (t.dataset.k) return abrir(t.dataset.k, t.dataset.id);
-  if (t.id === 'cero') { const prev = state; state = vacio(state.moneda); guardar(); render(); toast('Listo, empezá a cargar tus datos', () => { state = prev; guardar(); render(); }); }
+  if (t.id === 'cero') { const prev = state; state = vacio('ARS', state); guardar(); render(); toast('Listo, empezá a cargar tus datos', () => { state = prev; guardar(); render(); }); }
   if (t.id === 'quedar') { state.ejemplo = false; guardar(); render(); }
   if (t.id === 'exp') {
     const b = new Blob([JSON.stringify(state, null, 1)], {type: 'application/json'}), a = document.createElement('a');
@@ -542,7 +597,7 @@ document.addEventListener('click', async e => {
   if (t.id === 'mgno') { mg = null; $('#mgprev').innerHTML = ''; }
   if (t.id === 'borrar') {
     if (Date.now() - armado > 5000) { armado = Date.now(); t.textContent = 'Tocá de nuevo para confirmar'; setTimeout(() => { if (t.isConnected) t.textContent = 'Borrar todo'; }, 5000); return; }
-    armado = 0; state = vacio(state.moneda); guardar(); render(); toast('Se borró todo');
+    armado = 0; state = vacio(state.moneda, state); guardar(); render(); toast('Se borró todo');
   }
   if (t.id === 'instalar' && deferred) { deferred.prompt(); deferred = null; t.hidden = true; }
 });
@@ -553,10 +608,16 @@ function importar(txt) {
   } catch { $('#imperr').textContent = 'Ese texto no es una copia válida de la app.'; }
 }
 document.addEventListener('input', e => {
-  if (e.target.id === 'mgcot') { mg.cot = e.target.value; clearTimeout(mg.t); mg.t = setTimeout(() => { const pos = e.target.selectionStart; $('#mgprev').innerHTML = mgPrev(); const i = $('#mgcot'); i.focus(); i.setSelectionRange(pos, pos); }, 500); }
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'moneda') { state.moneda = e.target.value; setFmt(); guardar(); toast('Moneda: ' + state.moneda); }
+  if (e.target.id === 'moneda') { state.moneda = e.target.value; guardar(); toast('Moneda principal: ' + nomMon(state.moneda)); }
+  if (e.target.id === 'cot') {
+    const raw = e.target.value.trim(), n = raw ? parseNum(raw) : 0;
+    if (isNaN(n) || n < 0) { toast('Revisá la cotización: tiene que ser un número'); return; }
+    state.cot = n; state.cotF = n ? new Date().toLocaleDateString('es-AR') : ''; if (!n) state.unif = false;
+    guardar(); render(); toast(n ? `Dólar a ${fmtIn(n, 'ARS')}` : 'Cotización borrada');
+  }
+  if (e.target.id === 'unif') { state.unif = e.target.checked; guardar(); toast(state.unif ? 'Totales unificados en ' + nomMon(state.moneda) : 'Totales separados por moneda'); }
   if (e.target.id === 'file' && e.target.files[0]) e.target.files[0].text().then(importar);
   if (e.target.id === 'mgfile' && e.target.files[0]) e.target.files[0].text().then(t => {
     try { mg = mgLeer(t); $('#mgprev').innerHTML = mgPrev(); }
