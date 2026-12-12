@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>La carrera de la rata</title>
-<meta name="claude:search" content="App personal de finanzas al estilo de Padre Rico, Padre Pobre: se anotan activos, pasivos, ingresos y gastos, y una pista muestra qué tan cerca está uno de salir de la carrera de la rata. Puede importar los movimientos exportados en CSV por la app Mis Gastos. Calcula flujo de caja, ingreso pasivo, patrimonio neto e historial mensual. Diseño blanco con verde intenso, instalable como PWA.">
+<meta name="claude:search" content="App personal de finanzas al estilo de Padre Rico, Padre Pobre: se anotan activos, pasivos, ingresos y gastos, y una pista muestra qué tan cerca está uno de salir de la carrera de la rata. Puede importar los movimientos exportados en CSV por la app Mis Gastos. Calcula flujo de caja, ingreso pasivo, patrimonio neto e historial mensual, separa pesos y dólares y sincroniza cifrado entre dispositivos. Diseño blanco con verde intenso, instalable como PWA.">
 <meta name="theme-color" content="#00a862">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Carrera rata">
@@ -126,6 +126,7 @@ textarea{min-height:110px;font-family:ui-monospace,monospace;font-size:14px}
 @media(min-width:821px){#toast{bottom:24px}}
 .chk{display:flex;align-items:center;gap:12px;font-weight:500;margin-top:12px;min-height:44px}.chk input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--g)}
 .figs b span,.totals b span{display:inline-block}
+.pasos{margin:0 0 14px;padding-inline-start:22px;display:grid;gap:8px}.pasos a{color:var(--gd);font-weight:600}
 section.mg{background:var(--mist);border-radius:16px;padding:18px 18px 16px;margin-bottom:24px}
 section.mg>p{margin:6px 0 14px;max-width:70ch}
 .mgbox{margin-top:16px;display:grid;gap:12px}.mgbox p{margin:0}
@@ -250,6 +251,7 @@ function normalizar(s) {
   if (!MON.includes(base)) MON.push(base);
   const o = vacio(base);
   o.ejemplo = !!s.ejemplo;
+  o.mod = +s.mod || 0;
   o.cot = +s.cot > 0 ? +s.cot : 0; o.cotF = String(s.cotF || '').slice(0, 20); o.unif = !!s.unif && o.cot > 0;
   for (const k of Object.keys(KINDS)) {
     if (s[k] && !Array.isArray(s[k])) throw new Error('formato');
@@ -275,7 +277,7 @@ function cargar() {
 }
 let state = cargar();
 setFmt();
-guardar();
+guardar(true);
 
 function calc() {
   const pasivo = sumM(state.activos, 'ingreso'), trabajo = sumM(state.ingresos, 'monto');
@@ -285,11 +287,14 @@ function calc() {
   return {pasivo, trabajo, vida, cuotas, gastos, valor, deuda, entra, patrimonio: opM(valor, deuda, -1), flujo: opM(entra, gastos, -1),
     pP, gP, lib: isNaN(pP) || isNaN(gP) ? null : gP > 0 ? pP / gP : (pP > 0 ? 1 : 0)};
 }
-function guardar() {
+/* local = true: no es un cambio del usuario (carga inicial o datos que llegaron de otro dispositivo) */
+function guardar(local) {
+  if (!local) state.mod = Date.now();
   const c = calc(), k = mesKey(), h = state.historial.find(x => x.mes === k), snap = {mes: k, pasivo: c.pasivo, gastos: c.gastos, patrimonio: c.patrimonio};
   if (h) Object.assign(h, snap); else state.historial.push(snap);
   state.historial.sort((a, b) => a.mes < b.mes ? -1 : 1);
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+  if (!local) syncLuego();
 }
 
 /* ---------- vistas ---------- */
@@ -488,7 +493,7 @@ function mgAplicar() {
   toast('Se cargaron tus gastos e ingresos de Mis Gastos', () => { state = prev; setFmt(); guardar(); render(); });
 }
 function vAjustes() {
-  return `<div class="wrap"><div class="phead"><div><h1>Ajustes</h1><p>Tus datos se guardan solo en este dispositivo. Usá la copia de seguridad para pasarlos del celular a la compu o al revés.</p></div></div>
+  return `<div class="wrap"><div class="phead"><div><h1>Ajustes</h1><p>${sync ? 'Tus datos se guardan en este dispositivo y se sincronizan cifrados con tus otros dispositivos.' : 'Tus datos se guardan solo en este dispositivo. Activá la sincronización para verlos en el celular y en la compu.'}</p></div></div>
   <div class="set">
     <section><h2>Monedas</h2><p>Cada activo, pasivo, ingreso y gasto tiene su propia moneda, y los totales se muestran separados: pesos por un lado, dólares por el otro.</p>
       <div class="row" style="align-items:end">
@@ -497,6 +502,7 @@ function vAjustes() {
       </div>
       <p style="margin-top:10px">La principal es la que viene elegida al cargar algo nuevo y en la que se calcula tu % de libertad. La cotización solo se usa para ese porcentaje y si elegís unificar; no cambia lo que cargaste.${state.cotF ? ` Actualizada el ${esc(state.cotF)}.` : ''}</p>
       <label class="chk"><input type="checkbox" id="unif" ${state.unif ? 'checked' : ''} ${state.cot ? '' : 'disabled'}>Mostrar los totales unificados en la moneda principal${state.cot ? '' : ' (primero cargá la cotización)'}</label></section>
+    <section id="sync">${vSync()}</section>
     <section id="inst"><h2>Instalar la app</h2><p>En Android o en la compu (Chrome, Edge) tocá el botón. En iPhone: abrila en Safari → Compartir → <b>Agregar a inicio</b>.</p>
       <button class="btn g" id="instalar" hidden>Instalar en este dispositivo</button></section>
     <section><h2>Copia de seguridad</h2><p>Descargá un archivo con todo, o copiá el texto para pegarlo en otro dispositivo.</p>
@@ -505,7 +511,7 @@ function vAjustes() {
       <div class="row" style="margin-bottom:10px"><label class="btn alt" style="display:inline-flex">Elegir archivo<input type="file" id="file" accept=".json,application/json" hidden></label></div>
       <label>O pegá el texto copiado<textarea id="paste" placeholder='{"v":1,"moneda":"USD",...}'></textarea></label>
       <p class="err" id="imperr"></p><button class="btn" id="imp">Restaurar desde el texto</button></section>
-    <section><h2>Empezar de cero</h2><p>Borra todos tus activos, pasivos, ingresos, gastos e historial de este dispositivo.</p>
+    <section><h2>Empezar de cero</h2><p>Borra todos tus activos, pasivos, ingresos, gastos e historial de este dispositivo${sync ? ' y, como la sincronización está activa, también de tus otros dispositivos' : ''}.</p>
       <button class="btn red" id="borrar">Borrar todo</button></section>
   </div></div>`;
 }
@@ -627,12 +633,130 @@ document.addEventListener('change', e => {
   if (e.target.id === 'mgper') { mg.periodo = e.target.value; $('#mgprev').innerHTML = mgPrev(); }
 });
 
+/* ---------- sincronización (gist secreto de GitHub, cifrado con tu contraseña) ---------- */
+const SKEY = 'carrera-rata-sync', ARCH = 'carrera-de-la-rata.json';
+let sync = null, pend = null, syncT, corriendo = false, otraVez = false;
+try { sync = JSON.parse(localStorage.getItem(SKEY)) || null; } catch {}
+const syncGuardar = () => { try { sync ? localStorage.setItem(SKEY, JSON.stringify(sync)) : localStorage.removeItem(SKEY); } catch {} };
+const b64 = buf => { const u = new Uint8Array(buf); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(t); };
+const unb64 = t => Uint8Array.from(atob(t), ch => ch.charCodeAt(0));
+async function derivar(pass, salt) {
+  const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey({name: 'PBKDF2', salt: unb64(salt), iterations: 250000, hash: 'SHA-256'}, km, {name: 'AES-GCM', length: 256}, true, ['encrypt', 'decrypt']);
+  return b64(await crypto.subtle.exportKey('raw', k));
+}
+const clave = k => crypto.subtle.importKey('raw', unb64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function cifrar(obj, k, salt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await clave(k), new TextEncoder().encode(JSON.stringify(obj)));
+  return {app: 'carrera-de-la-rata', v: 1, mod: obj.mod, salt, iv: b64(iv), data: b64(ct)};
+}
+async function descifrar(p, k) {
+  const pt = await crypto.subtle.decrypt({name: 'AES-GCM', iv: unb64(p.iv)}, await clave(k), unb64(p.data));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function gh(path, opt = {}) {
+  const r = await fetch('https://api.github.com' + path, {method: opt.method || 'GET', body: opt.body, cache: 'no-store',
+    headers: {Authorization: 'Bearer ' + (opt.token || sync.token), Accept: 'application/vnd.github+json', ...(opt.body ? {'Content-Type': 'application/json'} : {})}});
+  if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+async function leerRemoto(token, id) {
+  const f = (await gh('/gists/' + id, {token})).files[ARCH];
+  if (!f) return null;
+  return JSON.parse(f.truncated ? await (await fetch(f.raw_url, {cache: 'no-store'})).text() : f.content);
+}
+async function subir() {
+  await gh('/gists/' + sync.gist, {method: 'PATCH', body: JSON.stringify({files: {[ARCH]: {content: JSON.stringify(await cifrar(state, sync.key, sync.salt))}}})});
+}
+function adoptar(rs, msg) {
+  try { localStorage.setItem(KEY + '-respaldo', JSON.stringify(state)); } catch {}
+  state = normalizar(rs); guardar(true); render(); if (msg) toast(msg);
+}
+const tieneDatos = () => !state.ejemplo && Object.keys(KINDS).some(k => state[k].length);
+const errTxt = e => e.status === 401 ? 'GitHub rechazó el token: puede estar mal copiado o vencido.'
+  : e.status === 403 || e.status === 404 ? 'El token no tiene permiso de "gist". Creá uno nuevo con esa opción marcada.'
+  : e.name === 'OperationError' ? 'La contraseña no coincide con la que usaste en tu otro dispositivo.'
+  : 'No hay conexión con GitHub. Se va a sincronizar cuando vuelva internet.';
+
+async function activar(token, pass) {
+  const gists = await gh('/gists?per_page=100', {token});
+  const g = gists.find(x => x.files && x.files[ARCH]);
+  if (!g) {
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16))), key = await derivar(pass, salt);
+    if (!state.mod) state.mod = Date.now();
+    const n = await gh('/gists', {token, method: 'POST', body: JSON.stringify({description: 'La carrera de la rata · datos cifrados', public: false,
+      files: {[ARCH]: {content: JSON.stringify(await cifrar(state, key, salt))}}})});
+    sync = {token, gist: n.id, salt, key, last: Date.now(), err: ''}; syncGuardar();
+    return 'Sincronización activada. Ahora activala en tu otro dispositivo con el mismo token y contraseña.';
+  }
+  const rem = await leerRemoto(token, g.id), key = await derivar(pass, rem.salt), rs = await descifrar(rem, key);
+  sync = {token, gist: g.id, salt: rem.salt, key, last: Date.now(), err: ''}; syncGuardar();
+  if (!tieneDatos()) { adoptar(rs); return 'Listo: se cargaron los datos de tu otro dispositivo.'; }
+  pend = rs; return '';
+}
+async function syncAhora() {
+  if (!sync) return;
+  if (corriendo) { otraVez = true; return; }
+  corriendo = true;
+  try {
+    const rem = await leerRemoto(sync.token, sync.gist), rs = rem ? await descifrar(rem, sync.key) : null;
+    if (rs && (+rs.mod || 0) > (state.mod || 0)) adoptar(rs, 'Se actualizó con los cambios de tu otro dispositivo');
+    else if (!rs || (state.mod || 0) > (+rs.mod || 0)) await subir();
+    sync.last = Date.now(); sync.err = '';
+  } catch (e) { sync.err = errTxt(e); }
+  finally {
+    corriendo = false; syncGuardar();
+    const el = $('#syncest'); if (el) el.textContent = estadoTxt();
+    if (otraVez) { otraVez = false; syncAhora(); }
+  }
+}
+function syncLuego() { if (sync) { clearTimeout(syncT); syncT = setTimeout(syncAhora, 1500); } }
+const estadoTxt = () => sync.err || (sync.last ? 'Última sincronización: ' + new Date(sync.last).toLocaleString('es-AR', {dateStyle: 'short', timeStyle: 'short'}) + '.' : 'Sincronizando…');
+function vSync() {
+  if (sync && pend) return `<h2>¿Qué datos conservás?</h2>
+    <p>En tu otro dispositivo ya hay datos guardados (actualizados el ${new Date(+pend.mod || 0).toLocaleString('es-AR', {dateStyle: 'short', timeStyle: 'short'})}), y en este también. Elegí cuáles quedan en los dos.</p>
+    <div class="row"><button class="btn g" id="usarnube">Usar los del otro dispositivo</button><button class="btn alt" id="usaresto">Usar los de este dispositivo</button></div>`;
+  if (sync) return `<h2>Sincronización activa</h2>
+    <p>Tus datos se sincronizan solos entre tus dispositivos cada vez que cambiás algo o abrís la app. <span id="syncest">${esc(estadoTxt())}</span></p>
+    <div class="row"><button class="btn" id="syncya">Sincronizar ahora</button><button class="btn alt" id="syncoff">Desactivar en este dispositivo</button></div>`;
+  return `<h2>Sincronizar celular y compu</h2>
+    <p>Tus datos se guardan cifrados con tu contraseña en un gist secreto de tu cuenta de GitHub. Sin la contraseña nadie puede leerlos, ni siquiera GitHub.</p>
+    <ol class="pasos">
+      <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Carrera%20de%20la%20rata" target="_blank" rel="noopener">Creá un token en GitHub</a>: dejá marcado solo <b>gist</b>, en "Expiration" elegí <b>No expiration</b> y tocá <b>Generate token</b>. Copiá el código que empieza con <code>ghp_</code>.</li>
+      <li>Pegalo acá y elegí una contraseña. En tu otro dispositivo usá el mismo token y la misma contraseña.</li>
+      <li>Empezá por el dispositivo donde tenés los datos buenos.</li>
+    </ol>
+    <label>Token de GitHub<input id="stok" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…"></label>
+    <label style="margin-top:10px">Contraseña para cifrar tus datos<input id="spass" type="password" autocomplete="new-password" minlength="6"></label>
+    <p class="sub" style="margin-top:8px">Anotala en un lugar seguro: si la olvidás, los datos de la nube no se pueden recuperar (los de cada dispositivo siguen ahí).</p>
+    <p class="err" id="serr"></p><button class="btn g" id="syncon">Activar sincronización</button>`;
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'syncon') {
+    const tok = $('#stok').value.trim(), pass = $('#spass').value;
+    if (!/^(ghp_|github_pat_|gho_)\w+/.test(tok)) { $('#serr').textContent = 'Pegá el token completo de GitHub (empieza con ghp_).'; return; }
+    if (pass.length < 6) { $('#serr').textContent = 'Usá una contraseña de al menos 6 caracteres.'; return; }
+    t.disabled = true; t.textContent = 'Conectando…';
+    try { const msg = await activar(tok, pass); render(); if (msg) toast(msg); }
+    catch (er) { sync = null; syncGuardar(); $('#serr').textContent = errTxt(er); t.disabled = false; t.textContent = 'Activar sincronización'; }
+  }
+  if (t.id === 'usarnube') { const rs = pend; pend = null; adoptar(rs, 'Listo: tenés los datos de tu otro dispositivo'); }
+  if (t.id === 'usaresto') { pend = null; guardar(); render(); toast('Listo: se subieron los datos de este dispositivo'); }
+  if (t.id === 'syncya') { $('#syncest').textContent = 'Sincronizando…'; syncAhora(); }
+  if (t.id === 'syncoff') { sync = null; pend = null; syncGuardar(); render(); toast('Sincronización desactivada en este dispositivo'); }
+});
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAhora(); });
+addEventListener('online', () => syncAhora());
+
 /* ---------- PWA ---------- */
 let deferred = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; const b = $('#instalar'); if (b) b.hidden = false; });
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 render();
+syncAhora();
 }
 </script>
 </body>
